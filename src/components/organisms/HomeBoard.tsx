@@ -175,6 +175,7 @@ export function HomeBoard({ data }: { data: HomeData }) {
             expenseCycle={data.expenseCycle}
             cycleMovements={data.movements}
             expenseCategories={data.expenseCategories}
+            expensePresets={data.expensePresets}
             pinSet={pinSet}
             locked={isLocked("movimientos")}
           />

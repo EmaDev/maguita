@@ -72,12 +72,15 @@ erDiagram
         string title
         string category "nombre de la categoría al momento del alta"
         string categoryEmoji "emoji de la categoría al momento del alta"
+        string categoryId "opcional, id de la categoría del ABM; ausente en gastos viejos e ingresos"
+        string presetId "opcional, botón de carga rápida con el que se cargó"
         number amount "negativo: esta alta sólo carga gastos"
         string date "yyyy-mm-dd"
         timestamp createdAt
     }
     EXPENSE_CATEGORIES {
-        object_array categories "id, name, emoji — ABM del usuario"
+        object_array categories "id, name, emoji, limit? — ABM del usuario; ausente = set default"
+        object_array presets "id, name, amount, categoryId — botones de carga rápida"
         timestamp updatedAt
     }
     WALLETS {
@@ -338,7 +341,9 @@ propias en vez de un array adentro de `users/{uid}`.
 | `ownerId` | `string` | duplicado del `ownerId` del ciclo (ver abajo) |
 | `title` | `string` | concepto |
 | `category` / `categoryEmoji` | `string` | nombre y emoji de la categoría **copiados al momento del alta** desde `expenseCategories/{uid}` (ver esa sección abajo) — no es una referencia viva. Los ingresos usan la categoría fija `"Ingreso"` / `💰`, sin pasar por el ABM |
-| `amount` | `number` | negativo = gasto (`addExpenseMovementAction`), positivo = ingreso (`addExpenseIncomeAction`) |
+| `categoryId` | `string` (opcional) | id de la categoría del ABM con la que se cargó el gasto. Sobrevive a un renombre; lo usan los topes por categoría para contar cargas. **Ausente** en los gastos anteriores al 2026-12-01 y en los ingresos — en esos casos se compara por `category` (`isMovementOfCategory`, `src/lib/home-model.ts`) |
+| `presetId` | `string` (opcional) | botón de carga rápida (`expenseCategories/{uid}.presets[].id`) con el que se cargó el gasto — para contar "cuántas veces cargué Nafta auto". Ausente en los gastos cargados con el teclado. Si el botón se borra, el gasto lo conserva y simplemente deja de coincidir |
+| `amount` | `number` | negativo = gasto (`addExpenseMovementAction` / `quickAddExpenseAction`), positivo = ingreso (`addExpenseIncomeAction`) |
 | `date` | `string` | día del movimiento, `yyyy-mm-dd` |
 | `createdAt` | `Timestamp` | — |
 
@@ -346,7 +351,12 @@ Accesores: `getActiveExpenseCycle` / `getExpenseMovements`
 (`src/lib/data/expenses.ts`, sólo Server Components); `startExpenseCycleAction`
 (alta/reinicio), `updateExpenseCycleAction` (edita tope y fechas de un ciclo
 en curso, sin cerrarlo), `addExpenseMovementAction` (gasto),
-`addExpenseIncomeAction` (ingreso) — todas en `src/lib/data/expenses-actions.ts`.
+`quickAddExpenseAction` (gasto con un botón de carga rápida),
+`undoQuickExpenseAction` (deshace una carga rápida, sólo dentro de los 2
+minutos), `addExpenseIncomeAction` (ingreso) — todas en
+`src/lib/data/expenses-actions.ts`. Todas revalidan `/inicio` y
+`/mini-apps/billetera` (`revalidateExpenseViews`), las dos pantallas que
+montan el gestor.
 
 Decisiones de diseño:
 
@@ -399,19 +409,26 @@ sequenceDiagram
 
 ### `expenseCategories/{uid}`
 
-ABM de categorías del gestor de gastos (nombre + emoji). Un solo documento
-por cuenta con el array entero, igual que `favorites/{uid}`: son pocas
-categorías, así que una lectura gana contra N de una subcolección.
+Ajustes del gestor de gastos de la cuenta: el ABM de categorías (nombre +
+emoji + tope opcional) y, desde el 2026-12-01, los botones de carga rápida. El
+nombre de la colección quedó de cuando sólo guardaba categorías. Un solo
+documento por cuenta con los arrays enteros, igual que `favorites/{uid}`: son
+pocos ítems, así que una lectura gana contra N de una subcolección.
 
 | Campo | Tipo | Notas |
 |---|---|---|
-| `categories` | `{ id, name, emoji }[]` | orden de alta; `id` es un `randomUUID()` del server |
+| `categories` | `{ id, name, emoji, limit? }[]` (opcional) | orden de alta; `id` es un `randomUUID()` del server. `limit` = tope de gasto de la categoría **por período**, pesos enteros o `null` (sin tope); falta en las categorías guardadas antes del 2026-12-01. El campo entero puede faltar si el documento se creó al guardar un botón: la lectura cae a `DEFAULT_EXPENSE_CATEGORIES` igual que sin documento |
+| `presets` | `{ id, name, amount, categoryId }[]` (opcional) | botones de carga rápida ("Nafta auto" → 30000 en `transporte`), orden de alta, máx. 20. `name` máx. 40 caracteres, `amount` pesos enteros > 0, `categoryId` de `categories`. Ausente = ninguno |
 | `updatedAt` | `Timestamp` | — |
 
-Accesores: `getExpenseCategories` (`src/lib/data/expense-categories.ts`, sólo
-Server Components), `upsertExpenseCategoryAction` / `deleteExpenseCategoryAction`
-(`src/lib/data/expense-categories-actions.ts`, Server Actions — devuelven el
-array completo ya actualizado, no sólo el item tocado).
+Accesores: `getExpenseCategories` / `getExpenseSettings` (categorías +
+botones en una lectura) en `src/lib/data/expense-categories.ts`, sólo Server
+Components; `upsertExpenseCategoryAction` / `deleteExpenseCategoryAction`
+(`src/lib/data/expense-categories-actions.ts`) y `upsertExpensePresetAction` /
+`deleteExpensePresetAction` (`src/lib/data/expense-presets-actions.ts`),
+Server Actions — devuelven el array completo ya actualizado, no sólo el item
+tocado. Borrar una categoría borra, en la misma transacción, los botones que
+cargaban en ella.
 
 Decisiones de diseño:
 
@@ -1425,6 +1442,161 @@ documento entero, campos nuevos incluidos — Firestore no tiene reglas a
 nivel de campo para lectura.
 
 ## Changelog
+
+### 2026-12-01 — Gastos: botones de carga rápida y tope por categoría
+
+**Qué cambió.** Se mejora el gestor de gastos existente en vez de crear un
+módulo aparte. Ninguna colección nueva: el documento de ajustes
+`expenseCategories/{uid}` gana un array de botones y un campo por categoría, y
+los gastos guardan de qué categoría y de qué botón salieron.
+
+| Documento | Campo nuevo | Tipo | Para qué |
+|---|---|---|---|
+| `expenseCategories/{uid}` | `presets` | `{ id, name, amount, categoryId }[]` (opcional) | botones de carga rápida creados por el usuario ("Nafta auto" → $30.000 en Transporte) |
+| `expenseCategories/{uid}.categories[]` | `limit` | `number \| null` (opcional) | tope de gasto de la categoría por período (ciclo activo) |
+| `expenseMovements/{movementId}` | `categoryId` | `string` (opcional) | contar cargas por categoría aunque se renombre |
+| `expenseMovements/{movementId}` | `presetId` | `string` (opcional) | contar cuántas veces se usó cada botón |
+
+Además `expenseCategories/{uid}.categories` pasa a ser **opcional** en el tipo:
+si el primer cambio del usuario es crear un botón, el documento nace sin
+`categories` y la lectura cae al set default, igual que sin documento.
+
+**Por qué.** El caso de uso es un gasto recurrente de monto fijo — ej. cargar
+nafta del auto de a $30.000 varias veces por período — donde lo que interesa es
+cargarlo sin tipear el monto, **cuántas veces** se cargó, y **cuánto falta**
+para el tope de esa categoría. En la tab Movimientos (y en la de gastos de la
+mini-app Billetera, que monta el mismo panel):
+
+- **"Cargas rápidas"** (`QuickExpenseButtons`): una grilla con los botones del
+  usuario, cada uno con su monto y cuántas veces se usó en el período. Un toque
+  carga el gasto de hoy. "Editar" abre el creador (`ExpensePresetsEditor`):
+  nombre, monto y categoría. El creador también está en Ajustes.
+- **"Topes por categoría"** (`CategoryBudgetsSection`): por cada categoría con
+  tope, cantidad de cargas, gastado vs. tope y lo que falta. Si la categoría
+  tiene un único botón, además cuántas cargas más de ese botón entran ("faltan
+  $60.000 · 2 cargas más de Nafta auto"). El tope se edita en Ajustes →
+  Categorías.
+
+Decisiones de diseño:
+
+- **Botones con nombre propio, no un monto por categoría.** Un monto rápido
+  colgado de la categoría no deja tener "Nafta auto" ($30.000) y "Nafta moto"
+  ($10.000) en la misma categoría, ni ponerle al gasto un concepto distinto del
+  nombre de la categoría. El botón es su propio ítem: nombre (que queda como
+  concepto del gasto), monto y categoría.
+- **En el mismo documento que las categorías, no en una colección nueva.** Son
+  pocos (máx. 20), se leen siempre junto con las categorías
+  (`getExpenseSettings`, una sola lectura) y el botón referencia una categoría
+  de ese mismo documento — así borrar una categoría borra sus botones en la
+  misma transacción (`deleteExpenseCategoryAction`), sin botones huérfanos que
+  fallen al tocarlos. También hereda gratis el borrado del módulo
+  (`module-reset`), que ya borra `expenseCategories/{uid}` entero.
+- **El tope es por período, no por mes calendario.** Se cuenta dentro del
+  ciclo activo, igual que el tope general — si el período se arma mensual, es
+  por mes. Al "Finalizar" los contadores arrancan de cero solos.
+- **Sin contadores guardados.** Usos por botón y gastado por categoría se
+  derivan de los movimientos (`presetUsage` / `categoryBudgets`,
+  `src/lib/home-model.ts`), mismo criterio que el tope general: un contador
+  habría que mantenerlo sincronizado en cada alta y en cada "Deshacer".
+- **Dos conteos distintos, a propósito.** El del botón cuenta por `presetId`
+  ("cuántas veces toqué Nafta auto"); el de la categoría cuenta todo gasto de
+  la categoría, cargado con botón o con teclado ("cuánto gasté en
+  Transporte"). Para el de categoría se guarda `categoryId`, porque `category`
+  es una copia del nombre y un renombre dejaría de contar lo previo; los gastos
+  viejos no lo tienen y no se migran — `isMovementOfCategory` compara por id
+  cuando está y por nombre cuando no, y la usan tanto la pantalla como el aviso
+  del server.
+- **El server resuelve el botón.** `quickAddExpenseAction` recibe sólo
+  `cycleId` + `presetId` + `date`; nombre, monto y categoría se leen del botón
+  guardado. El cliente no puede cargar un monto arbitrario por esta vía, y un
+  botón viejo en pantalla carga lo que el botón dice hoy. Comparte
+  `insertExpense` con `addExpenseMovementAction`, así los dos dejan el
+  movimiento con la misma forma y disparan los mismos avisos.
+- **"Deshacer" acotado, no un borrado general.** Los gastos de un ciclo siguen
+  sin poder borrarse. Como el botón no tiene confirmación, el snack de éxito
+  ofrece "Deshacer" → `undoQuickExpenseAction`, que valida dueño, ciclo activo
+  y que el movimiento tenga menos de 2 minutos (`UNDO_WINDOW_MS`).
+- **Aviso al pasarse del tope de la categoría.** `notifyExpenseLimits` (antes
+  `notifyExpenseLimit`) reusa la misma consulta de movimientos del ciclo para
+  el tope general y el de la categoría recién cargada. Topic
+  `expenses.limit-reached`, `dedupeKey` `{cycleId}:category:{categoryId}:over`:
+  sale una vez por categoría y por período. Deshacer no retira un aviso ya
+  enviado.
+- **Revalidación de las dos pantallas.** Las acciones de gastos, categorías y
+  botones revalidaban sólo `/inicio`, y `revalidatePath` desde una Server
+  Action sólo refresca en el momento la ruta revalidada: en Billetera los
+  números quedaban viejos. Ahora todas llaman a `revalidateExpenseViews`
+  (`/inicio` + `/mini-apps/billetera`).
+
+```mermaid
+sequenceDiagram
+    participant B as Browser (QuickExpenseButtons)
+    participant SA as Server Action
+    participant FS as Firestore
+
+    Note over B,FS: crear el botón (ExpensePresetsEditor)
+    B->>SA: upsertExpensePresetAction({name: "Nafta auto", amount: 30000, categoryId})
+    SA->>FS: runTransaction: get expenseCategories/{uid}, valida categoryId, set presets (merge)
+    SA-->>B: presets[] + revalidar /inicio y /mini-apps/billetera
+
+    Note over B,FS: tocar el botón
+    B->>SA: quickAddExpenseAction({cycleId, presetId, date})
+    SA->>FS: get expenseCycles/{cycleId} + get expenseCategories/{uid}
+    alt ciclo ajeno/cerrado, botón o categoría inexistente
+        SA-->>B: throw (snack de error)
+    else válido
+        SA->>FS: add expenseMovements {title: name, categoryId, presetId, amount: -amount, ...}
+        SA->>FS: get expenseMovements where cycleId (tope general + de la categoría)
+        SA->>FS: notify (dedupe por ciclo / por categoría) si cruzó
+        SA-->>B: {movementId, amount, title} + revalidar
+    end
+
+    opt toca "Deshacer" en el snack
+        B->>SA: undoQuickExpenseAction(movementId)
+        SA->>FS: get expenseMovements/{movementId}
+        alt ownerId != uid, más de 2 min o ciclo cerrado
+            SA-->>B: throw
+        else válido
+            SA->>FS: delete expenseMovements/{movementId}
+            SA-->>B: revalidar
+        end
+    end
+```
+
+```mermaid
+flowchart LR
+    DOC[("expenseCategories/{uid}")] --> CATS["categories[]<br/>id, name, emoji, limit?"]
+    DOC --> PRESETS["presets[]<br/>id, name, amount, categoryId"]
+    PRESETS -- categoryId --> CATS
+    MOV[("expenseMovements")] -- "categoryId" --> CATS
+    MOV -- "presetId" --> PRESETS
+    PRESETS --> USAGE["presetUsage()<br/>veces por botón"]
+    CATS --> BUDGET["categoryBudgets()<br/>cargas, gastado, falta"]
+    MOV --> USAGE
+    MOV --> BUDGET
+```
+
+**Reglas de Firestore: no hace falta cambiar nada.** Las dos colecciones
+siguen con `allow write: if false` (todo pasa por Server Actions con el Admin
+SDK, que saltea las reglas — por eso dueño, ciclo activo, categoría del botón
+y ventana de "Deshacer" se validan en la acción), y Firestore no tiene reglas
+de lectura a nivel de campo, así que los campos nuevos quedan cubiertos por los
+mismos bloques:
+
+```
+    match /expenseMovements/{movementId} {
+      allow read: if request.auth != null && resource.data.ownerId == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /expenseCategories/{uid} {
+      allow read: if isOwner(uid);
+      allow write: if false;
+    }
+```
+
+**Índices:** ninguno nuevo — las consultas siguen filtrando sólo por
+`cycleId` (`==`).
 
 ### 2026-08-18 — Entrenamiento: compartir el plan de un día como imagen
 

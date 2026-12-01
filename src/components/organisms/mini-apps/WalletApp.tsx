@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { MovementsPanel } from "@/components/organisms/home/MovementsPanel";
 import { useShellTabs } from "@/components/shell/shell-tabs";
 import { ROUTES } from "@/lib/app-config";
-import type { ExpenseCategoryItem } from "@/lib/data/expense-categories";
+import type { ExpenseCategoryItem, ExpensePresetItem } from "@/lib/data/expense-categories";
 import type { ExpenseCycle } from "@/lib/data/expenses";
 import type { Movement } from "@/lib/data/home";
 import type { WalletWithContents } from "@/lib/data/wallets";
@@ -33,6 +33,8 @@ interface WalletAppProps {
   expenseCycle: ExpenseCycle | null;
   cycleMovements: Movement[];
   categories: ExpenseCategoryItem[];
+  /** Botones de carga rápida del gestor de gastos, para la tab de gastos. */
+  expensePresets: ExpensePresetItem[];
   pinSet: boolean;
   /** Candado del módulo `movimientos`, el del gestor de gastos de Inicio. */
   movementsLocked: boolean;
@@ -53,6 +55,7 @@ export function WalletApp({
   expenseCycle,
   cycleMovements,
   categories,
+  expensePresets,
   pinSet,
   movementsLocked,
   walletLocked,
@@ -107,6 +110,7 @@ export function WalletApp({
       expenseCycle={expenseCycle}
       cycleMovements={cycleMovements}
       expenseCategories={categories}
+      expensePresets={expensePresets}
       pinSet={pinSet}
       locked={movementsLocked}
     />

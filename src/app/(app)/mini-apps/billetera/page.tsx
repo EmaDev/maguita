@@ -4,7 +4,7 @@ import { MODULE_ID } from "@/components/organisms/mini-apps/wallet-tabs";
 import { ModuleLockGate } from "@/components/organisms/security/ModuleLockGate";
 import { ROUTES, WALLET_QUERY_PARAM } from "@/lib/app-config";
 import { requireSession } from "@/lib/auth/dal";
-import { getExpenseCategories } from "@/lib/data/expense-categories";
+import { getExpenseSettings } from "@/lib/data/expense-categories";
 import { getActiveExpenseCycle, getExpenseMovements } from "@/lib/data/expenses";
 import { getProfile } from "@/lib/data/profile";
 import { getWalletsWithContents } from "@/lib/data/wallets";
@@ -30,10 +30,10 @@ export default async function BilleteraPage({ searchParams }: BilleteraPageProps
   const requested = (await searchParams)[WALLET_QUERY_PARAM];
   const initialWalletId = typeof requested === "string" ? requested : null;
 
-  const [wallets, expenseCycle, categories, profile] = await Promise.all([
+  const [wallets, expenseCycle, expenseSettings, profile] = await Promise.all([
     getWalletsWithContents(session.sub),
     getActiveExpenseCycle(session.sub),
-    getExpenseCategories(session.sub),
+    getExpenseSettings(session.sub),
     getProfile(session.sub),
   ]);
   // Los movimientos del ciclo dependen de cuál es el ciclo activo, así que no
@@ -57,7 +57,8 @@ export default async function BilleteraPage({ searchParams }: BilleteraPageProps
         wallets={wallets}
         expenseCycle={expenseCycle}
         cycleMovements={cycleMovements}
-        categories={categories}
+        categories={expenseSettings.categories}
+        expensePresets={expenseSettings.presets}
         pinSet={pinSet}
         movementsLocked={pinSet && lockedModules.includes("movimientos")}
         walletLocked={pinSet && lockedModules.includes(MODULE_ID)}

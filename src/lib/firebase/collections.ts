@@ -167,6 +167,20 @@ export interface ExpenseMovementDoc {
   /** Nombre y emoji de la categoría al momento de cargar el gasto (ver `ExpenseCategoryItem`). */
   category: string;
   categoryEmoji: string;
+  /**
+   * Id de la categoría del ABM con la que se cargó el gasto — a diferencia de
+   * `category`, sobrevive a un renombre, y es lo que usan los topes por
+   * categoría para contar cargas. Ausente en los gastos anteriores a ese
+   * cambio y en los ingresos (no pasan por el ABM); esos casos caen a
+   * comparar por nombre, ver `isMovementOfCategory` en `src/lib/home-model.ts`.
+   */
+  categoryId?: string;
+  /**
+   * Botón de carga rápida (`ExpensePresetItem.id`) con el que se cargó el
+   * gasto — permite contar "cuántas veces cargué Nafta auto". Ausente en los
+   * gastos cargados con el teclado.
+   */
+  presetId?: string;
   /** Negativo = gasto. Este alta sólo carga gastos, ver `addExpenseMovementAction`. */
   amount: number;
   date: string;
@@ -177,11 +191,42 @@ export interface ExpenseCategoryItem {
   id: string;
   name: string;
   emoji: string;
+  /**
+   * Tope de gasto de la categoría **por período** (ciclo activo), pesos
+   * enteros. `null`/ausente = sin tope. Opcional porque las categorías
+   * guardadas antes de este campo no lo traen.
+   */
+  limit?: number | null;
 }
 
+/**
+ * Botón de carga rápida de un gasto recurrente, armado por el usuario (ej.
+ * "Nafta auto" → $30.000 en Transporte). Un toque carga un gasto con este
+ * nombre como concepto, este monto y esta categoría, sin pasar por el teclado.
+ */
+export interface ExpensePresetItem {
+  id: string;
+  /** Concepto del gasto que carga, máx. 40 caracteres. */
+  name: string;
+  /** Pesos enteros, positivo. */
+  amount: number;
+  /** Id de una categoría de `categories` del mismo documento. */
+  categoryId: string;
+}
+
+/**
+ * Ajustes del gestor de gastos de una cuenta. El nombre de la colección quedó
+ * de cuando sólo guardaba categorías; los botones de carga rápida viven acá
+ * también para leerse con la misma lectura.
+ */
 export interface ExpenseCategoriesDoc {
-  /** ABM del usuario. Sin documento todavía = usa `DEFAULT_EXPENSE_CATEGORIES`. */
-  categories: ExpenseCategoryItem[];
+  /**
+   * ABM del usuario. Sin documento (o sin este campo, si el documento se
+   * creó al guardar un botón) = usa `DEFAULT_EXPENSE_CATEGORIES`.
+   */
+  categories?: ExpenseCategoryItem[];
+  /** Botones de carga rápida, en orden de alta. Ausente = ninguno. */
+  presets?: ExpensePresetItem[];
   updatedAt: Timestamp;
 }
 

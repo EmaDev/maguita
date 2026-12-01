@@ -1,5 +1,6 @@
 import type { Habit, HabitAction, Movement, Note, NotePriority } from "@/lib/data/home";
 import type { ExpenseCycle } from "@/lib/data/expenses";
+import type { ExpenseCategoryItem, ExpensePresetItem } from "@/lib/firebase/collections";
 
 /**
  * Cálculos y formato de la pantalla de Inicio. Funciones puras, sin `"use
@@ -342,6 +343,127 @@ export function categoryBreakdown(movements: Movement[]): CategorySpending[] {
     totals.set(movement.category, current);
   }
   return Array.from(totals.values()).sort((a, b) => b.spent - a.spent);
+}
+
+/**
+ * `true` si un movimiento se cargó con esa categoría del ABM. Por `categoryId`
+ * cuando lo trae (sobrevive a un renombre); los gastos anteriores a ese campo
+ * caen a comparar por nombre, que es lo único que guardaban. La comparten el
+ * aviso de tope por categoría del server y `categoryBudgets` de la pantalla,
+ * así los dos cuentan lo mismo.
+ */
+export function isMovementOfCategory(
+  movement: { categoryId?: string | null; category: string },
+  category: Pick<ExpenseCategoryItem, "id" | "name">
+): boolean {
+  return movement.categoryId
+    ? movement.categoryId === category.id
+    : movement.category === category.name;
+}
+
+export interface CategoryBudget {
+  category: ExpenseCategoryItem;
+  /** Total gastado en la categoría en el período, en positivo. */
+  spent: number;
+  /** Cuántos gastos se cargaron en la categoría en el período ("cargué nafta 3 veces"). */
+  count: number;
+  /** Tope de la categoría. */
+  limit: number;
+  /** `limit - spent`, negativo si se pasó. */
+  remaining: number;
+  /** `spent / limit` en 0–100, saturado. */
+  pct: number;
+  over: boolean;
+  /**
+   * Cuántas cargas más del botón de la categoría entran sin pasarse del tope
+   * (redondeado para abajo). Sólo si la categoría tiene **un** botón de carga
+   * rápida: con varios de montos distintos ("Nafta auto" / "Nafta moto") no
+   * hay una única respuesta, y con ninguno no hay monto de referencia.
+   */
+  presetLoadsLeft: { preset: ExpensePresetItem; loads: number } | null;
+}
+
+/**
+ * Seguimiento de las categorías con tope dentro de un período: gastado,
+ * cantidad de cargas y cuánto falta para el tope. Las categorías sin tope no
+ * aparecen — no hay nada que seguir.
+ */
+export function categoryBudgets(
+  categories: ExpenseCategoryItem[],
+  movements: Movement[],
+  presets: ExpensePresetItem[] = []
+): CategoryBudget[] {
+  const budgets: CategoryBudget[] = [];
+  for (const category of categories) {
+    const limit = category.limit;
+    if (!limit) continue;
+
+    let spent = 0;
+    let count = 0;
+    for (const movement of movements) {
+      if (movement.amount >= 0 || !isMovementOfCategory(movement, category)) continue;
+      spent += -movement.amount;
+      count += 1;
+    }
+    const remaining = limit - spent;
+    const categoryPresets = presets.filter((preset) => preset.categoryId === category.id);
+    const onlyPreset = categoryPresets.length === 1 ? categoryPresets[0]! : null;
+
+    budgets.push({
+      category,
+      spent,
+      count,
+      limit,
+      remaining,
+      pct: Math.min(100, (spent / limit) * 100),
+      over: spent > limit,
+      presetLoadsLeft: onlyPreset
+        ? {
+            preset: onlyPreset,
+            loads: Math.max(0, Math.floor(remaining / onlyPreset.amount)),
+          }
+        : null,
+    });
+  }
+  return budgets;
+}
+
+export interface PresetUsage {
+  preset: ExpensePresetItem;
+  /** Categoría en la que carga el botón; `undefined` si ya no existe. */
+  category: ExpenseCategoryItem | undefined;
+  /** Cuántas veces se tocó el botón en el período ("cargué Nafta auto 3 veces"). */
+  count: number;
+  /** Total cargado con el botón en el período, en positivo. */
+  spent: number;
+}
+
+/**
+ * Uso de cada botón de carga rápida en un período. Cuenta por `presetId` — los
+ * gastos cargados a mano con el mismo concepto no suman: el botón responde
+ * "cuántas veces lo toqué", no "cuánto gasté en la categoría" (eso es
+ * `categoryBudgets`).
+ */
+export function presetUsage(
+  presets: ExpensePresetItem[],
+  categories: ExpenseCategoryItem[],
+  movements: Movement[]
+): PresetUsage[] {
+  return presets.map((preset) => {
+    let count = 0;
+    let spent = 0;
+    for (const movement of movements) {
+      if (movement.presetId !== preset.id || movement.amount >= 0) continue;
+      count += 1;
+      spent += -movement.amount;
+    }
+    return {
+      preset,
+      category: categories.find((category) => category.id === preset.categoryId),
+      count,
+      spent,
+    };
+  });
 }
 
 export interface DaySpending {

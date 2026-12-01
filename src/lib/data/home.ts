@@ -1,7 +1,11 @@
 import "server-only";
 import { dayKey } from "@/lib/home-model";
 import { getActiveExpenseCycle, getExpenseMovements, type ExpenseCycle } from "./expenses";
-import { getExpenseCategories, type ExpenseCategoryItem } from "./expense-categories";
+import {
+  getExpenseSettings,
+  type ExpenseCategoryItem,
+  type ExpensePresetItem,
+} from "./expense-categories";
 import { getHabits } from "./habits";
 import { getNotes } from "./notes";
 import { getProfile } from "./profile";
@@ -20,6 +24,13 @@ export interface Movement {
   category: string;
   /** Emoji de la categoría al momento de cargar el gasto. Ausente en movimientos que no vienen del gestor de gastos. */
   categoryEmoji?: string;
+  /**
+   * Id de la categoría del ABM, sólo en gastos del gestor cargados desde que
+   * existe el campo (ver `ExpenseMovementDoc.categoryId`).
+   */
+  categoryId?: string;
+  /** Botón de carga rápida con el que se cargó, si fue así (ver `ExpenseMovementDoc.presetId`). */
+  presetId?: string;
   /** Positivo = ingreso, negativo = gasto. Sin decimales: son pesos enteros. */
   amount: number;
   /** Día del movimiento en formato `yyyy-mm-dd` (sin hora: se registra por día). */
@@ -96,6 +107,8 @@ export interface HomeData {
   expenseCycle: ExpenseCycle | null;
   /** ABM de categorías del usuario (o el set por default si todavía no tocó el ABM). */
   expenseCategories: ExpenseCategoryItem[];
+  /** Botones de carga rápida del gestor de gastos ("Nafta auto" → $30.000). */
+  expensePresets: ExpensePresetItem[];
   /**
    * Accesos directos a billeteras de la mini-app Billetera: las fijadas
    * (con su saldo) para el carrusel del Resumen, y todas para su selector.
@@ -111,10 +124,10 @@ export interface HomeData {
  * hábitos son todos los suyos.
  */
 export async function getHomeData(userId: string): Promise<HomeData> {
-  const [expenseCycle, expenseCategories, notes, habits, profile, walletShortcuts] =
+  const [expenseCycle, expenseSettings, notes, habits, profile, walletShortcuts] =
     await Promise.all([
       getActiveExpenseCycle(userId),
-      getExpenseCategories(userId),
+      getExpenseSettings(userId),
       getNotes(userId),
       getHabits(userId),
       getProfile(userId),
@@ -128,7 +141,8 @@ export async function getHomeData(userId: string): Promise<HomeData> {
     notes,
     habits,
     expenseCycle,
-    expenseCategories,
+    expenseCategories: expenseSettings.categories,
+    expensePresets: expenseSettings.presets,
     walletShortcuts,
     pinLock: {
       pinSet: Boolean(profile?.preferences.pinHash),

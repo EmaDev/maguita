@@ -1,7 +1,12 @@
 import "server-only";
-import { COLLECTIONS, collection, type ExpenseCategoryItem } from "@/lib/firebase/collections";
+import {
+  COLLECTIONS,
+  collection,
+  type ExpenseCategoryItem,
+  type ExpensePresetItem,
+} from "@/lib/firebase/collections";
 
-export type { ExpenseCategoryItem };
+export type { ExpenseCategoryItem, ExpensePresetItem };
 
 /**
  * Set inicial de categorías: se usa mientras el usuario no tiene
@@ -25,4 +30,22 @@ export const DEFAULT_EXPENSE_CATEGORIES: ExpenseCategoryItem[] = [
 export async function getExpenseCategories(userId: string): Promise<ExpenseCategoryItem[]> {
   const snapshot = await collection(COLLECTIONS.expenseCategories).doc(userId).get();
   return snapshot.data()?.categories ?? DEFAULT_EXPENSE_CATEGORIES;
+}
+
+export interface ExpenseSettings {
+  categories: ExpenseCategoryItem[];
+  /** Botones de carga rápida. */
+  presets: ExpensePresetItem[];
+}
+
+/**
+ * Categorías + botones de carga rápida en una sola lectura (viven en el
+ * mismo documento) — para la tab Movimientos, que usa las dos cosas.
+ */
+export async function getExpenseSettings(userId: string): Promise<ExpenseSettings> {
+  const data = (await collection(COLLECTIONS.expenseCategories).doc(userId).get()).data();
+  return {
+    categories: data?.categories ?? DEFAULT_EXPENSE_CATEGORIES,
+    presets: data?.presets ?? [],
+  };
 }

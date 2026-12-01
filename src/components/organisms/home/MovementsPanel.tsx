@@ -5,14 +5,17 @@ import { useAppSheet } from "@/components/shell/app-sheet";
 import { PlusIcon, SettingsIcon } from "@/components/atoms/icons";
 import type { Movement } from "@/lib/data/home";
 import type { ExpenseCycle } from "@/lib/data/expenses";
-import type { ExpenseCategoryItem } from "@/lib/data/expense-categories";
+import type { ExpenseCategoryItem, ExpensePresetItem } from "@/lib/data/expense-categories";
 import { expenseCycleProgress, expenseCycleTitle, formatMoney } from "@/lib/home-model";
+import { CategoryBudgetsSection } from "./CategoryBudgetsSection";
 import { ExpenseCycleForm } from "./ExpenseCycleForm";
+import { ExpensePresetsEditor } from "./ExpensePresetsEditor";
 import { ExpenseSettingsSheet } from "./ExpenseSettingsSheet";
 import { MovementsList } from "./MovementsList";
 import { NewExpenseIncomeSheet } from "./NewExpenseIncomeSheet";
 import { NewExpenseMovementSheet } from "./NewExpenseMovementSheet";
 import { PastExpenseCyclesSection } from "./PastExpenseCyclesSection";
+import { QuickExpenseButtons } from "./QuickExpenseButtons";
 
 /**
  * Tab "Movimientos": gestor de gastos por período (versión simplificada de la
@@ -24,6 +27,8 @@ interface MovementsPanelProps {
   expenseCycle: ExpenseCycle | null;
   cycleMovements: Movement[];
   expenseCategories: ExpenseCategoryItem[];
+  /** Botones de carga rápida ("Nafta auto" → $30.000). */
+  expensePresets: ExpensePresetItem[];
   pinSet: boolean;
   locked: boolean;
 }
@@ -33,6 +38,7 @@ export function MovementsPanel({
   expenseCycle,
   cycleMovements,
   expenseCategories,
+  expensePresets,
   pinSet,
   locked,
 }: MovementsPanelProps) {
@@ -42,13 +48,14 @@ export function MovementsPanel({
     openSheet(
       <ExpenseSettingsSheet
         categories={expenseCategories}
+        presets={expensePresets}
         cycle={expenseCycle ?? undefined}
         pinSet={pinSet}
         locked={locked}
       />,
       {
         title: "Ajustes",
-        description: "Categorías de gasto, y tope y lapso del período en curso.",
+        description: "Categorías, botones de carga rápida, y tope y lapso del período en curso.",
       }
     );
 
@@ -89,6 +96,19 @@ export function MovementsPanel({
         onSaved={closeSheet}
       />,
       { title: "Nuevo gasto" }
+    );
+
+  const openPresetsSheet = () =>
+    openSheet(
+      <ExpensePresetsEditor
+        initialPresets={expensePresets}
+        categories={expenseCategories}
+        autoFocusName={expensePresets.length === 0}
+      />,
+      {
+        title: "Botones de carga rápida",
+        description: "Un nombre, un monto y una categoría: después lo cargás con un toque.",
+      }
     );
 
   const openAddIncomeSheet = () =>
@@ -162,6 +182,23 @@ export function MovementsPanel({
           </div>
         </div>
       </Card>
+
+      <QuickExpenseButtons
+        cycleId={expenseCycle.id}
+        today={today}
+        presets={expensePresets}
+        categories={expenseCategories}
+        movements={cycleMovements}
+        disabled={progress.ended}
+        onManage={openPresetsSheet}
+      />
+
+      <CategoryBudgetsSection
+        categories={expenseCategories}
+        presets={expensePresets}
+        movements={cycleMovements}
+        onConfigure={openSettingsSheet}
+      />
 
       {cycleMovements.length === 0 ? (
         <p className="py-10 text-center text-sm text-muted">

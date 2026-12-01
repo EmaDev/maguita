@@ -96,6 +96,8 @@ export async function getExpenseMovements(cycleId: string): Promise<Movement[]> 
       title: data.title,
       category: data.category,
       categoryEmoji: data.categoryEmoji,
+      ...(data.categoryId ? { categoryId: data.categoryId } : {}),
+      ...(data.presetId ? { presetId: data.presetId } : {}),
       amount: data.amount,
       date: data.date,
     };
